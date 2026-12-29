@@ -1,0 +1,20 @@
+GAME BÀN LẨU ONLINE
+
+A. CHẠY TRÊN MÁY TÍNH (chơi chung Wi-Fi)
+1. Cài Node.js bản LTS từ nodejs.org
+2. Giải nén, mở Terminal / CMD trong thư mục "lau"
+3. Gõ:  node server.js
+4. Máy bạn mở http://localhost:3000
+5. Bạn bè cùng Wi-Fi mở http://<IP máy bạn>:3000
+   (xem IP: Windows gõ ipconfig; Mac xem trong Cài đặt > Wi-Fi)
+
+B. CHƠI TỪ XA (ai có link cũng vào được)
+1. Tạo tài khoản GitHub, tạo repository mới, tải toàn bộ file trong thư mục "lau" lên
+   (giữ nguyên thư mục "public").
+2. Tạo tài khoản render.com > New > Web Service > chọn repository đó.
+3. Build Command: npm install     Start Command: node server.js
+4. Chọn gói Free (nếu còn) > Deploy. Gửi link nhận được cho bạn bè.
+   Gói miễn phí có thể ngủ khi lâu không dùng nên lần mở đầu sẽ chậm.
+
+Lưu ý: chỉ có một bàn 4 người; ai có link đều vào được.
+Khi máy chủ khởi động lại, điểm và chat bị xóa.

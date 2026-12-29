@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bàn Lẩu Online</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #3b241a; color: #fff; text-align: center; padding: 8px; }
+  h1 { font-size: 20px; margin: 4px 0 8px; }
+  button, input { font: inherit; border-radius: 8px; border: 0; padding: 8px 12px; }
+  button { cursor: pointer; background: #ffd166; color: #222; }
+  button:disabled { opacity: .45; cursor: default; }
+  #join button { margin: 4px; }
+  #table { position: relative; width: min(96vw, 560px); aspect-ratio: 1; margin: 0 auto; background: #a9713f; border: 8px solid #7a4a25; border-radius: 28px; }
+  .seat { position: absolute; width: 25%; font-size: 13px; }
+  .seat .face { font-size: clamp(30px, 9vw, 48px); }
+  .seat .bubble { position: absolute; z-index: 2; left: 0; right: 0; }
+  .s0 .bubble, .s1 .bubble { top: 0; } .s2 .bubble, .s3 .bubble { bottom: 100%; }
+  .seat .face { position: relative; line-height: 1.15; }
+  .hold { position: absolute; z-index: 1; top: 40%; font-size: .55em; white-space: nowrap; background: #fff; border-radius: 10px; padding: 0 3px; }
+  .s0 .hold, .s2 .hold { left: 58%; } .s1 .hold, .s3 .hold { right: 58%; }
+  .seat.me b { color: #ffd166; }
+  .s0 { left: 0; top: 2%; } .s1 { right: 0; top: 2%; } .s2 { left: 0; bottom: 2%; } .s3 { right: 0; bottom: 2%; }
+  .bubble { background: #fff; color: #222; border-radius: 10px; padding: 3px 6px; margin: 2px; overflow-wrap: anywhere; }
+  #pot { position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%; background: radial-gradient(#ff7a3d, #c22d1c); border: 8px solid #ccc; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; cursor: pointer; }
+  .item, .dish { background: none; padding: 0; font-size: clamp(20px, 6vw, 32px); line-height: 1.2; }
+  .item { position: relative; margin: 2px; }
+  .item small { position: absolute; right: -4px; bottom: -2px; font-size: 11px; color: #fff; }
+  .item.done { background: #fff8; border-radius: 50%; opacity: 1; }
+  .dish { position: absolute; width: 9%; height: 9%; border-radius: 50%; background: #fff; display: grid; place-items: center; transform: translate(-50%, -50%); }
+  #chat { max-width: 560px; margin: 8px auto; }
+  #log { height: 90px; overflow-y: auto; text-align: left; background: #0004; border-radius: 8px; padding: 6px; font-size: 14px; }
+  form { display: flex; gap: 6px; margin-top: 6px; } form input { flex: 1; min-width: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>🍲 Bàn Lẩu Online</h1>
+<div id="join">
+  <p><input id="name" maxlength="16" placeholder="Tên của bạn"></p>
+  <p>Chọn góc bàn để ngồi:</p>
+  <div id="pick"></div>
+  <p id="msg"></p>
+</div>
+<div id="game" hidden>
+  <p id="hint"></p>
+  <div id="table"><div id="pot"></div></div>
+  <div id="chat">
+    <div id="log"></div>
+    <form id="say"><input id="text" maxlength="80" placeholder="Nói gì đó..." autocomplete="off"><button>Gửi</button></form>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const CORNERS = ['Trên trái', 'Trên phải', 'Dưới trái', 'Dưới phải'], FACES = ['🐻', '🐱', '🐼', '🦊'];
+let me = null, state = null, offset = 0, source = null;
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const act = data => fetch('/act', { method: 'POST', body: JSON.stringify({ ...data, token: me.token }) })
+  .catch(() => $('hint').textContent = 'Mất kết nối, hãy thử lại.');
+
+// Vị trí 16 đĩa: vòng quanh nồi, chừa 4 góc cho người chơi
+const SPOTS = [34, 45, 55, 66].flatMap(v => [[v, 8], [v, 92], [8, v], [92, v]]);
+const dishEls = SPOTS.map(([x, y], id) => {
+  const b = el('button', 'dish'); b.style.left = x + '%'; b.style.top = y + '%';
+  b.onclick = () => act({ type: 'take', id }); $('table').append(b); return b;
+});
+const seatEls = CORNERS.map((_, i) => { const d = el('div', 'seat s' + i); $('table').append(d); return d; });
+const pickEls = CORNERS.map((c, i) => { const b = el('button', '', c); b.onclick = () => join(i); $('pick').append(b); return b; });
+
+function join(seat) {
+  if (source) source.close();
+  source = new EventSource('/events?seat=' + seat + '&name=' + encodeURIComponent($('name').value));
+  source.onmessage = ev => {
+    const d = JSON.parse(ev.data);
+    if (d.error) { source.close(); $('msg').textContent = d.error; return; }
+    if (d.you) { me = d.you; $('join').hidden = true; $('game').hidden = false; return; }
+    state = d; offset = d.now - Date.now(); render();
+  };
+  source.onerror = () => {   // rớt mạng: quay lại màn chọn ghế
+    source.close(); me = null; $('game').hidden = true; $('join').hidden = false;
+    $('msg').textContent = 'Mất kết nối, chọn ghế để vào lại.';
+  };
+}
+
+function render() {
+  const mine = state.seats[me.seat];
+  if (!mine) return;
+  $('hint').textContent = mine.hold ? 'Bạn đang gắp ' + mine.hold + ' → bấm vào nồi để nhúng' : 'Bấm vào đĩa để gắp. Món trong nồi sáng lên là chín, bấm để ăn.';
+  state.dishes.forEach((d, i) => { dishEls[i].textContent = d.food || ''; dishEls[i].disabled = !d.food || !!mine.hold; });
+  state.seats.forEach((p, i) => {
+    const box = seatEls[i]; box.replaceChildren(); box.classList.toggle('me', i === me.seat);
+    if (!p) { box.append(el('div', '', 'Ghế trống')); return; }
+    if (p.say && Date.now() + offset - p.sayAt < 5000) box.append(el('div', 'bubble', p.say));
+    const face = el('div', 'face', FACES[i]); if (p.hold) face.append(el('span', 'hold', '🥢' + p.hold));
+    box.append(face, el('b', '', p.name), el('div', '', 'Đã ăn: ' + p.eaten));
+  });
+  renderPot();
+  const log = $('log'); log.replaceChildren(...state.chat.map(c => el('div', '', c.name + ': ' + c.text))); log.scrollTop = log.scrollHeight;
+}
+
+// Giữ nguyên nút trong nồi khi cập nhật, để bấm không bị trượt
+const potEls = new Map();
+function renderPot() {
+  const ids = new Set(state.pot.map(x => x.id));
+  potEls.forEach((b, id) => { if (!ids.has(id)) { b.remove(); potEls.delete(id); } });
+  state.pot.forEach(x => {
+    let b = potEls.get(x.id);
+    if (!b) {
+      b = el('button', 'item'); b.append(x.food, el('small'));
+      b.onclick = e => { e.stopPropagation(); if (mine().hold) act({ type: 'cook' }); else act({ type: 'eat', id: x.id }); };
+      potEls.set(x.id, b); $('pot').append(b);
+    }
+    const left = Math.ceil((state.cookMs - (Date.now() + offset - x.at)) / 1000);
+    b.lastChild.textContent = left > 0 ? left : '';
+    b.classList.toggle('done', left <= 0);
+    b.title = state.seats[x.seat] ? 'Của ' + state.seats[x.seat].name + ' nhúng' : '';
+  });
+}
+const mine = () => state.seats[me.seat];
+
+$('pot').onclick = () => { if (mine().hold) act({ type: 'cook' }); };
+$('say').onsubmit = e => { e.preventDefault(); act({ type: 'say', text: $('text').value }); $('text').value = ''; };
+setInterval(() => { if (me && state) render(); }, 500);
+</script>
+</body>
+</html>
